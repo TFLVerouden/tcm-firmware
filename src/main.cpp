@@ -2088,7 +2088,7 @@ void loop() {
       break;
 
     case CommandId::Run:
-    case CommandId::RunUnlogged: {
+    case CommandId::RunUnlogged:
     case CommandId::RunTriggerless: {
       // Start a single run using the loaded dataset
       if (dataIndex == 0) {
