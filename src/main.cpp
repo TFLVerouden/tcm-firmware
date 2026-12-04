@@ -1631,7 +1631,7 @@ void loop() {
       DEBUG_PRINTLN("G       - Send one trigger pulse now");
       DEBUG_PRINTLN("A <0|1> - Laser test mode off/on (streams photodiode "
                     "readings when on)");
-      DEBUG_PRINTLN("F <val> - Set fan speed (pin 3, not yet implemented)");
+      DEBUG_PRINTLN("F <val> - Set fan speed (pin A4, normalized PWM)");
       DEBUG_PRINTLN("N <0|1> - Nebuliser off/on (pin A3)");
       DEBUG_PRINTLN("Q       - Quit active modes and return to idle");
       DEBUG_PRINTLN("[Read Out Sensors]");
