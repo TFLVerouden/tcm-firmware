@@ -57,7 +57,7 @@ The firmware responds on the same serial connection. Enable debug output with `B
 | `A <0\|1>` | Disable or enable laser test mode; enabled mode streams photodiode readings. | `LASER_TEST_OFF` or `LASER_TEST_ON` |
 | `F <val>` | Set fan speed on pin 3 on (>0.0 - 1.0) or off (0.0) with normalized PWM from `0.0` to `1.0`. | `SET_FAN <level>` DUTY <0-255> |
 | `N <0\|1>` | Disable or enable the nebuliser on pin A3. | `NEBULISER_OFF` or `NEBULISER_ON` |
-| `Q` | Quit active modes and return to idle. | `RETURNED_TO_IDLE` |
+| `Q` | Quit active modes and return to idle. Also turns off the nebuliser and its pressure, and sets the fan to its default speed; starting a run or droplet detection leaves these unchanged. | `RETURNED_TO_IDLE` |
 
 ### Sensors
 

@@ -1090,10 +1090,6 @@ void loop() {
     }
     valve.set_mA(default_valve);
 
-    // Nebuliser pressure to zero and nebulisers off
-    neb_pressure.set_mA(default_pressure);
-    digitalWrite(PIN_NEB, LOW);
-
     // Stop any active run/detection/test modes.
     if (mode == LoopMode::DropletDetect || mode == LoopMode::LaserTest) {
       stopLaser();
@@ -1112,8 +1108,8 @@ void loop() {
       setLedColor(COLOR_IDLE);
     }
 
-    // Set fan back to default speed (in case it was changed during a run)
-    analogWrite(PIN_FAN, 127);
+    // The fan and nebuliser are left alone here, because this helper also runs
+    // at the start of every cough. Only the Q command resets them.
   };
 
   /* ----------------------------------------------------------------------- */
@@ -1633,7 +1629,8 @@ void loop() {
                     "readings when on)");
       DEBUG_PRINTLN("F <val> - Set fan speed (pin 3, not yet implemented)");
       DEBUG_PRINTLN("N <0|1> - Nebuliser off/on (pin A3)");
-      DEBUG_PRINTLN("Q       - Quit active modes and return to idle");
+      DEBUG_PRINTLN("Q       - Quit active modes and return to idle; nebuliser "
+                    "off, fan to default speed");
       DEBUG_PRINTLN("[Read Out Sensors]");
       DEBUG_PRINTLN("P?      - Read current tank pressure (bar)");
       DEBUG_PRINTLN("M?      - Read current nebuliser pressure (bar)");
@@ -1772,6 +1769,14 @@ void loop() {
 
     case CommandId::Quit:
       stopActiveModes(true);
+
+      // Nebuliser pressure to zero and nebulisers off
+      neb_pressure.set_mA(default_pressure);
+      digitalWrite(PIN_NEB, LOW);
+
+      // Set fan back to default speed (in case it was changed during a run)
+      analogWrite(PIN_FAN, 127);
+
       Serial.println("RETURNED_TO_IDLE");
       break;
 
@@ -2088,7 +2093,7 @@ void loop() {
       break;
 
     case CommandId::Run:
-    case CommandId::RunUnlogged: {
+    case CommandId::RunUnlogged:
     case CommandId::RunTriggerless: {
       // Start a single run using the loaded dataset
       if (dataIndex == 0) {
