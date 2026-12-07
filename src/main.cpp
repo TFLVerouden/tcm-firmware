@@ -1623,12 +1623,12 @@ void loop() {
       DEBUG_PRINTLN("M <bar> - Set nebuliser pressure in bar");
       DEBUG_PRINTLN("O       - Open solenoid valve");
       DEBUG_PRINTLN("C       - Close solenoid valve");
-      DEBUG_PRINTLN("I <0..1> - Set light level (pin 5, normalized PWM)");
+      DEBUG_PRINTLN("I <0..1> - Set light level (pin 13, normalized PWM)");
       DEBUG_PRINTLN("G       - Send one trigger pulse now");
       DEBUG_PRINTLN("A <0|1> - Laser test mode off/on (streams photodiode "
                     "readings when on)");
-      DEBUG_PRINTLN("F <val> - Set fan speed (pin 3, not yet implemented)");
-      DEBUG_PRINTLN("N <0|1> - Nebuliser off/on (pin A3)");
+      DEBUG_PRINTLN("F <val> - Set fan speed (pin A4, normalized PWM)");
+      DEBUG_PRINTLN("N <0|1> - Nebuliser off/on (pin A5)");
       DEBUG_PRINTLN("Q       - Quit active modes and return to idle; nebuliser "
                     "off, fan to default speed");
       DEBUG_PRINTLN("[Read Out Sensors]");
