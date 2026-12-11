@@ -19,6 +19,7 @@ See also the [Twente Cough Machine hardware documentation](https://github.com/TF
 | Light PWM output | 13 |
 | Fan PWM output | A4 |
 | Nebuliser enable | A5 |
+| Cleaning nozzle ("Henry") valve MOSFET gate | A3 |
 | Photodetector input | A2 |
 
 All controlled outputs except the LED driver start LOW at boot. The tank pressure regulator restores its last valid saved setting from QSPI flash; when no valid setting is available, it uses the firmware default of 4.0 mA. Pressure conversion and sensor calibration constants are defined in [src/main.cpp](src/main.cpp).
@@ -52,12 +53,15 @@ The firmware responds on the same serial connection. Enable debug output with `B
 | `M <bar>` | Set nebuliser pressure regulator target in bar. | `SET_NEB_PRESSURE <bar>` |
 | `O` | Open the solenoid valve. | `SOLENOID_OPENED` |
 | `C` | Close the solenoid valve. | `SOLENOID_CLOSED` |
+| `H <ms>` | Open the cleaning nozzle valve ("Henry", pin A3) for `<ms>` milliseconds; the firmware closes it by itself afterwards. Sending it again while open restarts the timer. | `CLEANING_NOZZLE_OPENED <ms>` |
+| `H!` | Open the cleaning nozzle valve until `H 0` or `Q` closes it. | `CLEANING_NOZZLE_OPENED` |
+| `H 0` | Close the cleaning nozzle valve now. | `CLEANING_NOZZLE_CLOSED` |
 | `I <level>` | Set light output on pin 13 with normalized PWM from `0.0` to `1.0`. | `SET_LIGHT <level> DUTY <255-0>` |
 | `G` | Send one trigger pulse with the firmware-defined width. | `TRIGGER_PULSE_SENT` |
 | `A <0\|1>` | Disable or enable laser test mode; enabled mode streams photodiode readings. | `LASER_TEST_OFF` or `LASER_TEST_ON` |
 | `F <val>` | Set fan speed on pin A4 on (>0.0 - 1.0) or off (0.0) with normalized PWM from `0.0` to `1.0`. | `SET_FAN <level>` DUTY <0-255> |
 | `N <0\|1>` | Disable or enable the nebuliser on pin A5. | `NEBULISER_OFF` or `NEBULISER_ON` |
-| `Q` | Quit active modes and return to idle. Also turns off the nebuliser and its pressure, and sets the fan to its default speed; starting a run or droplet detection leaves these unchanged. | `RETURNED_TO_IDLE` |
+| `Q` | Quit active modes and return to idle. Also turns off the nebuliser and its pressure, closes the cleaning nozzle valve, and sets the fan to its default speed; starting a run or droplet detection leaves these unchanged. | `RETURNED_TO_IDLE` |
 
 ### Sensors
 
