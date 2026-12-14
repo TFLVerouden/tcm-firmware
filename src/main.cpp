@@ -32,7 +32,7 @@
 // ============================================================================
 // Versioned serial contract used by host software to enforce compatibility.
 // Keep this as a single integer and bump only on breaking serial changes.
-const uint8_t TCM_PROTOCOL_VERSION = 8;
+const uint8_t TCM_PROTOCOL_VERSION = 9;
 
 // ============================================================================
 // FORWARD DECLARATIONS
@@ -78,6 +78,7 @@ const int PIN_LASER = 12; // Laser MOSFET gate pin for droplet detection
 const int PIN_LIGHT = 13; // Light output pin (PWM brightness)
 const int PIN_FAN = A4;   // Fan speed control pin (PWM)
 const int PIN_NEB = A5;   // Nebuliser control pin (digital)
+const int PIN_NOZZLE = A3; // MOSFET gate for the cleaning nozzle valve ("Henry")
 const int PIN_PDA = A2;   // Analog input from photodetector
 // Note: PIN_DOTSTAR_DATA and PIN_DOTSTAR_CLK are already defined in variant.h
 
@@ -638,6 +639,11 @@ void dumpToSerial() {
 // ============================================================================
 
 void setup() {
+  // Close the cleaning nozzle valve ("Henry") first of all: a 100 kOhm
+  // pull-down keeps it closed during reset/boot, after that we drive it LOW
+  pinMode(PIN_NOZZLE, OUTPUT);
+  digitalWrite(PIN_NOZZLE, LOW);
+
   // Basic pin modes and safe default states
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_VALVE, OUTPUT);
@@ -1022,6 +1028,13 @@ void loop() {
       pressureInitializedFromFlash; // Tracks if pressure regulator has been set
   static uint32_t laserTestLastPrint = 0; // Last photodiode print time [ms]
 
+  // Cleaning nozzle valve ("Henry") state; a timed burst (H <ms>) closes by
+  // itself after nozzleDuration_ms, an untimed opening (H!) waits for H 0 / Q
+  static bool nozzleOpen = false;
+  static bool nozzleTimed = false;
+  static uint32_t nozzleOpenedAt_ms = 0;
+  static uint32_t nozzleDuration_ms = 0;
+
   /* ----------------------------------------------------------------------- */
   /* [HELPER] Arm droplet detection mode                                     */
   /* ----------------------------------------------------------------------- */
@@ -1360,6 +1373,16 @@ void loop() {
     performingTrigger = false;
   }
 
+  // Close the cleaning nozzle when its timed burst is over
+  // (unsigned subtraction keeps this correct when millis() wraps around)
+  if (nozzleOpen && nozzleTimed &&
+      (millis() - nozzleOpenedAt_ms >= nozzleDuration_ms)) {
+    digitalWrite(PIN_NOZZLE, LOW);
+    nozzleOpen = false;
+    nozzleTimed = false;
+    DEBUG_PRINTLN("CLEANING_NOZZLE_BURST_FINISHED");
+  }
+
   // Pressure sensor must be called regularly to maintain exp. moving average
   tank_RClick.poll_EMA();
   neb_RClick.poll_EMA();
@@ -1407,6 +1430,8 @@ void loop() {
       SetNebPressure,
       OpenSolenoid,
       CloseSolenoid,
+      CleaningNozzle,
+      CleaningNozzleOpen,
       Quit,
       TriggerOnce,
       LaserTestToggle,
@@ -1456,6 +1481,8 @@ void loop() {
         return CommandId::RunUnlogged;
       if (strncmp(cmd, "R-", 2) == 0)
         return CommandId::RunTriggerless;
+      if (strncmp(cmd, "H!", 2) == 0)
+        return CommandId::CleaningNozzleOpen;
       if (strncmp(cmd, "B", 1) == 0)
         return CommandId::DebugToggle;
       if (strncmp(cmd, "V", 1) == 0)
@@ -1468,6 +1495,8 @@ void loop() {
         return CommandId::OpenSolenoid;
       if (strncmp(cmd, "C", 1) == 0)
         return CommandId::CloseSolenoid;
+      if (strncmp(cmd, "H", 1) == 0)
+        return CommandId::CleaningNozzle;
       if (strncmp(cmd, "Q", 1) == 0)
         return CommandId::Quit;
       if (strncmp(cmd, "G", 1) == 0)
@@ -1569,6 +1598,8 @@ void loop() {
       DEBUG_PRINTLN("\n=== System Status ===");
       DEBUG_PRINT("Solenoid valve: ");
       DEBUG_PRINTLN(solValveOpen ? "OPEN" : "CLOSED");
+      DEBUG_PRINT("Cleaning nozzle: ");
+      DEBUG_PRINTLN(!nozzleOpen ? "CLOSED" : (nozzleTimed ? "OPEN (TIMED)" : "OPEN"));
       DEBUG_PRINT("Dataset in memory: ");
       DEBUG_PRINTLN((dataIndex == 0) ? "FALSE" : "TRUE");
       DEBUG_PRINT("Executing dataset: ");
@@ -1623,6 +1654,10 @@ void loop() {
       DEBUG_PRINTLN("M <bar> - Set nebuliser pressure in bar");
       DEBUG_PRINTLN("O       - Open solenoid valve");
       DEBUG_PRINTLN("C       - Close solenoid valve");
+      DEBUG_PRINTLN("H <ms>  - Open cleaning nozzle (Henry, pin A3) for <ms> "
+                    "ms, then close it");
+      DEBUG_PRINTLN("H!      - Open cleaning nozzle until H 0 or Q");
+      DEBUG_PRINTLN("H 0     - Close cleaning nozzle");
       DEBUG_PRINTLN("I <0..1> - Set light level (pin 13, normalized PWM)");
       DEBUG_PRINTLN("G       - Send one trigger pulse now");
       DEBUG_PRINTLN("A <0|1> - Laser test mode off/on (streams photodiode "
@@ -1630,7 +1665,7 @@ void loop() {
       DEBUG_PRINTLN("F <val> - Set fan speed (pin A4, normalized PWM)");
       DEBUG_PRINTLN("N <0|1> - Nebuliser off/on (pin A5)");
       DEBUG_PRINTLN("Q       - Quit active modes and return to idle; nebuliser "
-                    "off, fan to default speed");
+                    "off, cleaning nozzle closed, fan to default speed");
       DEBUG_PRINTLN("[Read Out Sensors]");
       DEBUG_PRINTLN("P?      - Read current tank pressure (bar)");
       DEBUG_PRINTLN("M?      - Read current nebuliser pressure (bar)");
@@ -1767,8 +1802,49 @@ void loop() {
       Serial.println("SOLENOID_CLOSED");
       break;
 
+    case CommandId::CleaningNozzle: {
+      // Command: H <ms> opens the cleaning nozzle ("Henry") for <ms>
+      // milliseconds, after which the fast periodic service closes it.
+      // H 0 (or a bare H) closes it right away.
+      int duration_ms = parseIntInString(command, 1);
+      if (duration_ms < 0) {
+        printError("H expects a duration >= 0 ms! Use H 0 to close the "
+                   "cleaning nozzle, or H! to open it until closed.");
+        return;
+      }
+      if (duration_ms == 0) {
+        digitalWrite(PIN_NOZZLE, LOW);
+        nozzleOpen = false;
+        nozzleTimed = false;
+        Serial.println("CLEANING_NOZZLE_CLOSED");
+      } else {
+        // (Re)start the burst timer, also when the nozzle is already open
+        digitalWrite(PIN_NOZZLE, HIGH);
+        nozzleOpen = true;
+        nozzleTimed = true;
+        nozzleOpenedAt_ms = millis();
+        nozzleDuration_ms = (uint32_t)duration_ms;
+        Serial.print("CLEANING_NOZZLE_OPENED ");
+        Serial.println(duration_ms);
+      }
+      break;
+    }
+
+    case CommandId::CleaningNozzleOpen:
+      // Command: H! opens the cleaning nozzle until H 0 or Q closes it
+      digitalWrite(PIN_NOZZLE, HIGH);
+      nozzleOpen = true;
+      nozzleTimed = false;
+      Serial.println("CLEANING_NOZZLE_OPENED");
+      break;
+
     case CommandId::Quit:
       stopActiveModes(true);
+
+      // Close the cleaning nozzle
+      digitalWrite(PIN_NOZZLE, LOW);
+      nozzleOpen = false;
+      nozzleTimed = false;
 
       // Nebuliser pressure to zero and nebulisers off
       neb_pressure.set_mA(default_pressure);
